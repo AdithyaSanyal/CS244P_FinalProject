@@ -1,0 +1,476 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>IoT Greenhouse Dashboard</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+
+  <style>
+    body {
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      margin: 0;
+      padding: 0;
+      background: #0f172a;
+      color: #e5e7eb;
+    }
+    header {
+      padding: 1rem 2rem;
+      background: #020617;
+      border-bottom: 1px solid #1f2937;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .title {
+      font-size: 1.25rem;
+      font-weight: 600;
+    }
+    .container {
+      padding: 1.5rem 2rem 3rem;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 1rem;
+      margin-bottom: 2rem;
+    }
+    .card {
+      background: #020617;
+      border-radius: 0.75rem;
+      padding: 1rem;
+      border: 1px solid #1f2937;
+      box-shadow: 0 10px 25px rgba(15,23,42,0.7);
+    }
+    .card-title {
+      font-size: 0.8rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: #9ca3af;
+      margin-bottom: 0.3rem;
+    }
+    .card-value {
+      font-size: 1.4rem;
+      font-weight: 600;
+    }
+    .pill {
+      display: inline-block;
+      padding: 0.15rem 0.6rem;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      margin-left: 0.3rem;
+    }
+    .pill-ok   { background:#064e3b; color:#a7f3d0; }
+    .pill-bad  { background:#7f1d1d; color:#fecaca; }
+    .pill-warn { background:#78350f; color:#fed7aa; }
+
+    .timestamp {
+      font-size: 0.75rem;
+      color: #9ca3af;
+      margin-top: 0.3rem;
+    }
+
+    .status-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 999px;
+      display: inline-block;
+      margin-right: 0.4rem;
+    }
+    .status-online { background:#22c55e; }
+    .status-offline { background:#ef4444; }
+
+    .charts-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 1rem;
+      margin-bottom: 1rem;
+    }
+    .chart-card {
+      padding: 1rem;
+      height: 260px;
+    }
+    canvas { max-width: 100%; }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.8rem;
+      margin-top: 0.5rem;
+    }
+    th, td {
+      padding: 0.4rem 0.5rem;
+      border-bottom: 1px solid #1f2937;
+      text-align: left;
+      white-space: nowrap;
+    }
+    th {
+      font-weight: 600;
+      color: #9ca3af;
+    }
+    tbody tr:hover {
+      background: rgba(15,23,42,0.7);
+    }
+    .nowrap {
+      white-space: nowrap;
+    }
+  </style>
+
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body>
+  <header>
+    <div class="title">IoT Greenhouse Dashboard</div>
+    <div style="font-size:0.85rem;color:#9ca3af;">
+      <span id="conn-dot" class="status-dot status-offline"></span>
+      <span id="conn-text">Waiting for data...</span>
+    </div>
+  </header>
+
+  <div class="container">
+    <!-- Top metric cards -->
+    <div class="grid">
+      <div class="card">
+        <div class="card-title">Temperature</div>
+        <div class="card-value">
+          <span id="temp-val">--</span> &deg;C
+          <span id="temp-pill" class="pill" style="display:none;"></span>
+        </div>
+        <div class="timestamp" id="temp-ts"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">Humidity</div>
+        <div class="card-value">
+          <span id="hum-val">--</span> %
+          <span id="hum-pill" class="pill" style="display:none;"></span>
+        </div>
+        <div class="timestamp" id="hum-ts"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">Light</div>
+        <div class="card-value">
+          <span id="light-val">--</span>
+          <span id="ldr-pill" class="pill" style="display:none;"></span>
+        </div>
+        <div class="timestamp">LDR Raw: <span id="ldr-raw">--</span></div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">Servo Angle</div>
+        <div class="card-value"><span id="servo-val">--</span> &deg;</div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">LED</div>
+        <div class="card-value"><span id="led-val">--</span></div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">Buzzer / Alarm</div>
+        <div class="card-value">
+          <span id="buzzer-val">--</span>
+          <span id="alarm-pill" class="pill" style="display:none;">No data</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- TWO SEPARATE GRAPHS -->
+    <div class="charts-grid">
+      <div class="card chart-card">
+        <div class="card-title">Temperature History (time vs &deg;C)</div>
+        <canvas id="temp-chart" height="120"></canvas>
+      </div>
+      <div class="card chart-card">
+        <div class="card-title">Humidity History (time vs %)</div>
+        <canvas id="hum-chart" height="120"></canvas>
+      </div>
+    </div>
+
+    <!-- BUZZER EVENT LOG -->
+    <div class="card" id="events-card">
+      <div class="card-title">Buzzer Event Log (when alarm turned ON)</div>
+      <table>
+        <thead>
+          <tr>
+            <th class="nowrap">Time</th>
+            <th>Temp (&deg;C)</th>
+            <th>Hum (%)</th>
+            <th>LDR</th>
+            <th>Light</th>
+            <th>Servo (&deg;)</th>
+            <th>LED</th>
+          </tr>
+        </thead>
+        <tbody id="buzzer-tbody">
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+<script>
+let tempChart;
+let humChart;
+let tempData = [];
+let humData = [];
+let timeLabels = [];
+let buzzerEvents = [];
+const MAX_POINTS = 50;  // last 50 readings
+
+async function fetchHistory() {
+  try {
+    const res = await fetch('/api/history');
+    const hist = await res.json();
+    tempData = [];
+    humData = [];
+    timeLabels = [];
+
+    for (const entry of hist) {
+      if (!entry.timestamp) continue;
+      if (entry.temperature == null || entry.humidity == null) continue;
+
+      tempData.push(entry.temperature);
+      humData.push(entry.humidity);
+      timeLabels.push(new Date(entry.timestamp).toLocaleTimeString());
+    }
+
+    // Trim to last 50 if needed
+    if (tempData.length > MAX_POINTS) {
+      tempData    = tempData.slice(-MAX_POINTS);
+      humData     = humData.slice(-MAX_POINTS);
+      timeLabels  = timeLabels.slice(-MAX_POINTS);
+    }
+  } catch (err) {
+    console.error("history error", err);
+  }
+}
+
+async function fetchBuzzerEvents() {
+  try {
+    const res = await fetch('/api/buzzer_events');
+    buzzerEvents = await res.json();
+    renderBuzzerEvents();
+  } catch (err) {
+    console.error("buzzer events error", err);
+  }
+}
+
+function renderBuzzerEvents() {
+  const tbody = document.getElementById('buzzer-tbody');
+  tbody.innerHTML = "";
+
+  const events = buzzerEvents.slice().reverse();
+
+  for (const ev of events) {
+    const tr = document.createElement('tr');
+
+    const ts = new Date(ev.timestamp).toLocaleString();
+    const temp = ev.temperature ?? "--";
+    const hum = ev.humidity ?? "--";
+    const ldr = ev.ldr_raw ?? "--";
+    const light = ev.light ?? "--";
+    const servo = ev.servo ?? "--";
+    const led = (ev.led === 1) ? "ON" : "OFF";
+
+    tr.innerHTML = `
+      <td class="nowrap">${ts}</td>
+      <td>${temp}</td>
+      <td>${hum}</td>
+      <td>${ldr}</td>
+      <td>${light}</td>
+      <td>${servo}</td>
+      <td>${led}</td>
+    `;
+    tbody.appendChild(tr);
+  }
+}
+
+function createCharts() {
+  const tempCtx = document.getElementById('temp-chart').getContext('2d');
+  const humCtx  = document.getElementById('hum-chart').getContext('2d');
+
+  tempChart = new Chart(tempCtx, {
+    type: 'line',
+    data: {
+      labels: timeLabels,
+      datasets: [
+        {
+          label: 'Temperature (C)',
+          data: tempData,
+          tension: 0.3,
+          borderWidth: 2
+        }
+      ]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      scales: {
+        y: {
+          min: 0,
+          max: 100,
+          beginAtZero: true
+        }
+      },
+      plugins: {
+        legend: { labels: { color: '#e5e7eb' } }
+      }
+    }
+  });
+
+  humChart = new Chart(humCtx, {
+    type: 'line',
+    data: {
+      labels: timeLabels,
+      datasets: [
+        {
+          label: 'Humidity (%)',
+          data: humData,
+          tension: 0.3,
+          borderWidth: 2
+        }
+      ]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      scales: {
+        y: {
+          min: 0,
+          max: 100,
+          beginAtZero: true
+        }
+      },
+      plugins: {
+        legend: { labels: { color: '#e5e7eb' } }
+      }
+    }
+  });
+}
+
+function updateCharts() {
+  if (!tempChart || !humChart) return;
+
+  tempChart.data.labels = timeLabels;
+  tempChart.data.datasets[0].data = tempData;
+  tempChart.update();
+
+  humChart.data.labels = timeLabels;
+  humChart.data.datasets[0].data = humData;
+  humChart.update();
+}
+
+function updateChartPoint(temp, hum, timestamp) {
+  const label = new Date(timestamp).toLocaleTimeString();
+
+  tempData.push(temp);
+  humData.push(hum);
+  timeLabels.push(label);
+
+  while (tempData.length > MAX_POINTS) {
+    tempData.shift();
+    humData.shift();
+    timeLabels.shift();
+  }
+
+  updateCharts();
+}
+
+function setPill(el, text, type) {
+  el.textContent = text;
+  el.className = 'pill ' + type;
+  el.style.display = 'inline-block';
+}
+
+function setStatus(ok) {
+  const dot = document.getElementById('conn-dot');
+  const text = document.getElementById('conn-text');
+  if (ok) {
+    dot.classList.remove('status-offline');
+    dot.classList.add('status-online');
+    text.textContent = 'Receiving data from ESP32';
+  } else {
+    dot.classList.remove('status-online');
+    dot.classList.add('status-offline');
+    text.textContent = 'No data';
+  }
+}
+
+async function fetchLatest() {
+  try {
+    const res = await fetch('/api/latest');
+    const data = await res.json();
+
+    if (!data.timestamp) { setStatus(false); return; }
+    setStatus(true);
+
+    const tsStr = new Date(data.timestamp).toLocaleString();
+    document.getElementById('temp-val').textContent = data.temperature ?? '--';
+    document.getElementById('hum-val').textContent = data.humidity ?? '--';
+    document.getElementById('light-val').textContent = data.light ?? '--';
+    document.getElementById('ldr-raw').textContent = data.ldr_raw ?? '--';
+    document.getElementById('servo-val').textContent = data.servo ?? '--';
+    document.getElementById('led-val').textContent = (data.led === 1) ? 'ON' : 'OFF';
+    document.getElementById('buzzer-val').textContent = (data.buzzer === 1) ? 'ON' : 'OFF';
+
+    document.getElementById('temp-ts').textContent = 'Last update: ' + tsStr;
+    document.getElementById('hum-ts').textContent = 'Last update: ' + tsStr;
+
+    const tempP = document.getElementById('temp-pill');
+    const humP = document.getElementById('hum-pill');
+    const alarmP = document.getElementById('alarm-pill');
+    const ldrP = document.getElementById('ldr-pill');
+
+    if (data.temperature == null) {
+      setPill(tempP, "No data", "pill-warn");
+    } else if (data.temperature < 10 || data.temperature > 33) {
+      setPill(tempP, "Out of range", "pill-bad");
+    } else {
+      setPill(tempP, "OK", "pill-ok");
+    }
+
+    if (data.humidity == null) {
+      setPill(humP, "No data", "pill-warn");
+    } else if (data.humidity < 20 || data.humidity > 80) {
+      setPill(humP, "Out of range", "pill-bad");
+    } else {
+      setPill(humP, "OK", "pill-ok");
+    }
+
+    if (data.light) {
+      setPill(
+        ldrP,
+        (data.light === "dark" ? "Dark" : "Bright"),
+        (data.light === "dark" ? "pill-warn" : "pill-ok")
+      );
+    }
+
+    if (data.buzzer === 1) {
+      setPill(alarmP, "ALARM", "pill-bad");
+    } else {
+      setPill(alarmP, "OK", "pill-ok");
+    }
+
+    if (data.temperature != null && data.humidity != null) {
+      updateChartPoint(data.temperature, data.humidity, data.timestamp);
+    }
+
+  } catch (err) {
+    console.error("latest error", err);
+    setStatus(false);
+  }
+}
+
+(async function init() {
+  await fetchHistory();
+  await fetchBuzzerEvents();
+  createCharts();
+  await fetchLatest();
+
+  setInterval(fetchLatest, 5000);        // live readings
+  setInterval(fetchBuzzerEvents, 10000); // refresh event log
+})();
+</script>
+
+</body>
+</html>
